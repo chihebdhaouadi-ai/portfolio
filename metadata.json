@@ -1,0 +1,6 @@
+{
+  "name": "Retro Arcade Projects Lounge",
+  "description": "An immersive 16-bit cyberpunk pixel-art projects explorer and 3D portfolio carousel driven by smooth interactive scrolling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
