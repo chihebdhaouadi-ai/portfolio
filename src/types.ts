@@ -1,3 +1,31 @@
+export type ProjectContentBlock =
+  | {
+      id: string;
+      type: "text";
+      title?: string;
+      text: string;
+    }
+  | {
+      id: string;
+      type: "list";
+      title?: string;
+      items: string[];
+    }
+  | {
+      id: string;
+      type: "image";
+      title?: string;
+      url: string;
+      caption?: string;
+    }
+  | {
+      id: string;
+      type: "video";
+      title?: string;
+      url: string;
+      caption?: string;
+    };
+
 export interface Project {
   id: number;
   title: string;
@@ -12,6 +40,7 @@ export interface Project {
   romSize: string;
   externalLink?: string;
   imageUrl?: string;
+  contentBlocks: ProjectContentBlock[];
 }
 
 export interface HeroSkill {
@@ -59,7 +88,11 @@ export const SAMPLE_PROJECTS: Project[] = [
     releaseYear: "2088",
     romSize: "512 KB",
     externalLink: "https://github.com",
-    imageUrl: "https://images.unsplash.com/photo-1542751371-adc38448a05e?q=80&w=600&auto=format&fit=crop"
+    imageUrl: "https://images.unsplash.com/photo-1542751371-adc38448a05e?q=80&w=600&auto=format&fit=crop",
+    contentBlocks: [
+      { id: "intro-1", type: "text", title: "Overview", text: "A neon-lit editor for immersive weapon customizers and interactive shader dashboards." },
+      { id: "features-1", type: "list", title: "Highlights", items: ["Procedural wireframe engine", "Realtime shader controls", "Responsive 3D UI"] }
+    ]
   },
   {
     id: 2,
@@ -79,7 +112,11 @@ export const SAMPLE_PROJECTS: Project[] = [
     releaseYear: "1984",
     romSize: "256 KB",
     externalLink: "https://github.com",
-    imageUrl: "https://images.unsplash.com/photo-1511512578047-dfb367046420?q=80&w=600&auto=format&fit=crop"
+    imageUrl: "https://images.unsplash.com/photo-1511512578047-dfb367046420?q=80&w=600&auto=format&fit=crop",
+    contentBlocks: [
+      { id: "intro-2", type: "text", title: "Arcade Physics", text: "A retro destructible environment with particle collisions and synthesized arcade audio." },
+      { id: "video-2", type: "video", title: "Demo Reel", url: "https://www.w3schools.com/html/mov_bbb.mp4", caption: "Gameplay preview" }
+    ]
   },
   {
     id: 3,
@@ -99,7 +136,11 @@ export const SAMPLE_PROJECTS: Project[] = [
     releaseYear: "1999",
     romSize: "1.2 MB",
     externalLink: "https://github.com",
-    imageUrl: "https://images.unsplash.com/photo-1550745165-9bc0b252726f?q=80&w=600&auto=format&fit=crop"
+    imageUrl: "https://images.unsplash.com/photo-1550745165-9bc0b252726f?q=80&w=600&auto=format&fit=crop",
+    contentBlocks: [
+      { id: "intro-3", type: "text", title: "Spatial Chat", text: "A decentralized chat room mapped onto a 3D asteroid field with orbiting message bubbles." },
+      { id: "gallery-3", type: "image", title: "System Snapshot", url: "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?q=80&w=600&auto=format&fit=crop", caption: "Visual architecture preview" }
+    ]
   },
   {
     id: 4,
@@ -119,7 +160,11 @@ export const SAMPLE_PROJECTS: Project[] = [
     releaseYear: "1991",
     romSize: "384 KB",
     externalLink: "https://github.com",
-    imageUrl: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?q=80&w=600&auto=format&fit=crop"
+    imageUrl: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?q=80&w=600&auto=format&fit=crop",
+    contentBlocks: [
+      { id: "intro-4", type: "text", title: "Synth Engine", text: "A vintage FM synthesizer UI with modular patching, ADSR control, and waveform visualization." },
+      { id: "list-4", type: "list", title: "Module Highlights", items: ["4-voice FM engine", "SVG oscilloscope", "Keyboard mapping"] }
+    ]
   },
   {
     id: 5,
@@ -139,7 +184,11 @@ export const SAMPLE_PROJECTS: Project[] = [
     releaseYear: "2091",
     romSize: "2.0 MB",
     externalLink: "https://github.com",
-    imageUrl: "https://images.unsplash.com/photo-1538481199705-c710c4e965fc?q=80&w=600&auto=format&fit=crop"
+    imageUrl: "https://images.unsplash.com/photo-1538481199705-c710c4e965fc?q=80&w=600&auto=format&fit=crop",
+    contentBlocks: [
+      { id: "intro-5", type: "text", title: "Procedural Quest", text: "A seed-based dungeon generator that creates roguelike levels, treasure, and monsters on the fly." },
+      { id: "video-5", type: "video", title: "Gameplay Clip", url: "https://www.w3schools.com/html/movie.mp4", caption: "Procedural dungeon exploration" }
+    ]
   }
 ];
 

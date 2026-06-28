@@ -24,6 +24,101 @@ export default function ProjectDetailsPage({ project, onClose }: ProjectDetailsP
     { module: "Synth Buffer", status: "SYNCHRONIZED", memory: "64 KB" },
   ];
 
+  const renderContentBlock = (
+    block: Project["contentBlocks"][number],
+    index: number
+  ) => {
+    switch (block.type) {
+      case "text":
+        return (
+          <div key={block.id} className="space-y-3">
+            {block.title && (
+              <h3 className="text-sm font-pixel text-white uppercase tracking-wide">
+                {block.title}
+              </h3>
+            )}
+            <p className="text-xs text-slate-300 leading-relaxed font-mono">
+              {block.text}
+            </p>
+          </div>
+        );
+      case "list":
+        return (
+          <div key={block.id} className="space-y-3">
+            {block.title && (
+              <h3 className="text-sm font-pixel text-white uppercase tracking-wide">
+                {block.title}
+              </h3>
+            )}
+            <ul className="list-disc list-inside space-y-2 text-xs text-slate-300 font-mono">
+              {block.items.map((item, idx) => (
+                <li key={`${block.id}-item-${idx}`}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        );
+      case "image":
+        return (
+          <div key={block.id} className="space-y-3">
+            {block.title && (
+              <h3 className="text-sm font-pixel text-white uppercase tracking-wide">
+                {block.title}
+              </h3>
+            )}
+            {block.url ? (
+              <div className="rounded-3xl overflow-hidden border border-slate-800 bg-slate-950">
+                <img
+                  src={block.url}
+                  alt={block.caption || block.title || project.title}
+                  className="w-full h-auto object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+            ) : (
+              <div className="rounded-3xl border border-dashed border-slate-700 bg-slate-950 py-10 text-center text-slate-500 text-[10px]">
+                IMAGE URL NOT PROVIDED
+              </div>
+            )}
+            {block.caption && (
+              <p className="text-[10px] text-slate-400 uppercase tracking-wider font-pixel">
+                {block.caption}
+              </p>
+            )}
+          </div>
+        );
+      case "video":
+        return (
+          <div key={block.id} className="space-y-3">
+            {block.title && (
+              <h3 className="text-sm font-pixel text-white uppercase tracking-wide">
+                {block.title}
+              </h3>
+            )}
+            {block.url ? (
+              <div className="rounded-3xl border border-slate-800 bg-slate-950 overflow-hidden">
+                <video
+                  controls
+                  src={block.url}
+                  className="w-full h-auto min-h-[220px] bg-black"
+                />
+              </div>
+            ) : (
+              <div className="rounded-3xl border border-dashed border-slate-700 bg-slate-950 py-10 text-center text-slate-500 text-[10px]">
+                VIDEO URL NOT PROVIDED
+              </div>
+            )}
+            {block.caption && (
+              <p className="text-[10px] text-slate-400 uppercase tracking-wider font-pixel">
+                {block.caption}
+              </p>
+            )}
+          </div>
+        );
+      default:
+        return null;
+    }
+  };
+
   return (
     <motion.div
       layoutId={`card-container-${project.id}`}
@@ -204,9 +299,15 @@ export default function ProjectDetailsPage({ project, onClose }: ProjectDetailsP
                 PROJECT ARCHITECTURE & CORE CONCEPT
               </h2>
 
-              <p className="text-xs text-slate-300 leading-relaxed font-mono">
-                {project.description}
-              </p>
+              <div className="space-y-4">
+                {project.contentBlocks && project.contentBlocks.length > 0 ? (
+                  project.contentBlocks.map((block, index) => renderContentBlock(block, index))
+                ) : (
+                  <p className="text-xs text-slate-300 leading-relaxed font-mono">
+                    {project.description}
+                  </p>
+                )}
+              </div>
 
               <div className="space-y-3 pt-2">
                 <h3 className="text-[10px] font-pixel text-cyan-400 uppercase tracking-wide">

@@ -9,15 +9,37 @@ import ProjectDetailsPage from "./components/ProjectDetailsPage";
 import { AnimatePresence } from "motion/react";
 import { gsap } from "gsap";
 import { Terminal, Gamepad, Compass, ArrowDown, ChevronRight, MessageSquare } from "lucide-react";
+import { db } from "./firebase";
+import { collection, onSnapshot, query, orderBy } from "firebase/firestore";
 
 export default function App() {
   const [scrollProgress, setScrollProgress] = useState(0);
   const [scrollValue, setScrollValue] = useState(0); // smooth snapping value
   const [activeIndex, setActiveIndex] = useState(0);
   const activeIndexRef = useRef(0);
+  const [projects, setProjects] = useState<Project[]>(SAMPLE_PROJECTS);
+
   useEffect(() => {
     activeIndexRef.current = activeIndex;
   }, [activeIndex]);
+
+  // Fetch projects from Firestore
+  useEffect(() => {
+    const projectsQuery = query(collection(db, "projects"), orderBy("id", "asc"));
+    const unsubscribe = onSnapshot(projectsQuery, (snapshot) => {
+      const projectsList: Project[] = [];
+      snapshot.forEach((doc) => {
+        projectsList.push(doc.data() as Project);
+      });
+      if (projectsList.length > 0) {
+        setProjects(projectsList);
+      }
+    }, (error) => {
+      console.warn("Firestore projects load error (using defaults):", error);
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   const lastWheelTime = useRef(0);
   const [booting, setBooting] = useState(true);
@@ -134,7 +156,7 @@ export default function App() {
         targetScrollIndex = 0;
       } else {
         const adjustedProgress = (progress - 0.25) / 0.75; // Map remaining 75% into 0 to 1
-        targetScrollIndex = adjustedProgress * (SAMPLE_PROJECTS.length - 1);
+        targetScrollIndex = adjustedProgress * (projects.length - 1);
       }
     };
 
@@ -164,7 +186,7 @@ export default function App() {
         let nextIndex = currentActive;
 
         if (e.deltaY > 0) {
-          nextIndex = Math.min(SAMPLE_PROJECTS.length - 1, currentActive + 1);
+          nextIndex = Math.min(projects.length - 1, currentActive + 1);
         } else if (e.deltaY < 0) {
           nextIndex = Math.max(0, currentActive - 1);
         }
@@ -176,7 +198,7 @@ export default function App() {
         }
 
         // Scroll page directly to the target project slot progress
-        const projectProgress = 0.25 + (nextIndex / (SAMPLE_PROJECTS.length - 1)) * 0.75;
+        const projectProgress = 0.25 + (nextIndex / (projects.length - 1)) * 0.75;
         const targetY = projectProgress * maxScroll;
 
         window.scrollTo({
@@ -203,7 +225,7 @@ export default function App() {
       setScrollValue(currentScrollIndex);
 
       // Trigger beep sound on passing a project border
-      const nextIndex = Math.max(0, Math.min(SAMPLE_PROJECTS.length - 1, baseIndex));
+      const nextIndex = Math.max(0, Math.min(projects.length - 1, baseIndex));
       setActiveIndex((prev) => {
         if (prev !== nextIndex) {
           playBeep(440, "sine", 0.04);
@@ -230,7 +252,7 @@ export default function App() {
     
     playBeep(520, "square", 0.08);
     // Projects starts at 25% scroll depth
-    const projectProgress = 0.25 + (idx / (SAMPLE_PROJECTS.length - 1)) * 0.75;
+    const projectProgress = 0.25 + (idx / (projects.length - 1)) * 0.75;
     const targetY = projectProgress * maxScroll;
     window.scrollTo({
       top: targetY,
@@ -247,7 +269,7 @@ export default function App() {
     handleSelectProject(0);
   };
 
-  const activeProject = SAMPLE_PROJECTS[activeIndex];
+  const activeProject = projects[activeIndex];
 
   // Map scrolling progress onto opacities to cross-fade between Hero and Projects cleanly
   const heroOpacity = Math.max(0, 1 - (scrollProgress / 0.25));
@@ -439,14 +461,14 @@ export default function App() {
                 <PixelSidebar
                   progress={Math.max(0, (scrollProgress - 0.25) / 0.75)}
                   activeIndex={activeIndex}
-                  totalCount={SAMPLE_PROJECTS.length}
+                  totalCount={projects.length}
                 />
               </div>
 
               {/* 3D Cylinder Loop */}
               <div className="col-span-1 md:col-span-6 flex flex-col justify-center items-center gap-2 overflow-visible relative">
                 <Carousel3D
-                  projects={SAMPLE_PROJECTS}
+                  projects={projects}
                   activeIndex={activeIndex}
                   scrollValue={scrollValue}
                   onSelectProject={handleSelectProject}

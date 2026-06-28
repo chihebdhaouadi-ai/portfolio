@@ -28,9 +28,9 @@ import {
   Trash2
 } from "lucide-react";
 import { db, auth } from "../firebase";
-import { doc, onSnapshot, setDoc } from "firebase/firestore";
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword } from "firebase/auth";
-import { DEFAULT_HERO_CONFIG, HeroConfig, HeroSkill, HeroStat } from "../types";
+import { doc, onSnapshot, setDoc, collection, getDocs, deleteDoc, query, orderBy } from "firebase/firestore";
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from "firebase/auth";
+import { DEFAULT_HERO_CONFIG, HeroConfig, HeroSkill, HeroStat, Project, SAMPLE_PROJECTS } from "../types";
 
 interface HeroSectionProps {
   onViewWork: () => void;
@@ -69,6 +69,12 @@ export default function HeroSection({ onViewWork, playBeep }: HeroSectionProps) 
   const [saveLoading, setSaveLoading] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
+  // Projects management states
+  const [projects, setProjects] = useState<Project[]>(SAMPLE_PROJECTS);
+  const [showProjectsTab, setShowProjectsTab] = useState(false);
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+
   // 1. Listen to real-time updates in Firestore for hero config
   useEffect(() => {
     const heroDocRef = doc(db, "config", "hero");
@@ -84,6 +90,24 @@ export default function HeroSection({ onViewWork, playBeep }: HeroSectionProps) 
       }
     }, (error) => {
       console.warn("Firestore hero config load error (using static defaults):", error);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // 1B. Listen to real-time updates for projects collection
+  useEffect(() => {
+    const projectsQuery = query(collection(db, "projects"), orderBy("id", "asc"));
+    const unsubscribe = onSnapshot(projectsQuery, (snapshot) => {
+      const projectsList: Project[] = [];
+      snapshot.forEach((doc) => {
+        projectsList.push(doc.data() as Project);
+      });
+      if (projectsList.length > 0) {
+        setProjects(projectsList);
+      }
+    }, (error) => {
+      console.warn("Firestore projects load error (using defaults):", error);
     });
 
     return () => unsubscribe();
@@ -301,6 +325,26 @@ export default function HeroSection({ onViewWork, playBeep }: HeroSectionProps) 
     }
   };
 
+  const handleGoogleSignIn = async () => {
+    setAuthError("");
+    setAuthLoading(true);
+
+    const provider = new GoogleAuthProvider();
+
+    try {
+      await signInWithPopup(auth, provider);
+      playBeep(880, "sine", 0.12);
+      setShowLoginModal(false);
+      setShowEditModal(true);
+    } catch (err: any) {
+      console.error(err);
+      setAuthError(err.message || "Google authentication failed");
+      playBeep(220, "sawtooth", 0.2);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   // Sign out handler
   const handleLogout = async () => {
     try {
@@ -316,18 +360,139 @@ export default function HeroSection({ onViewWork, playBeep }: HeroSectionProps) 
   const handleSaveConfig = async () => {
     setSaveLoading(true);
     setSaveSuccess(false);
+
+    if (!auth.currentUser) {
+      alert("Error saving config: no authenticated user. Please log in again.");
+      setSaveLoading(false);
+      return;
+    }
+
     try {
       await setDoc(doc(db, "config", "hero"), editBuffer);
       setSaveSuccess(true);
       playBeep(1200, "sine", 0.25);
       setTimeout(() => setSaveSuccess(false), 3000);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to write to firestore:", err);
-      alert("Error saving config. Ensure you have proper database access.");
+      const message = err?.message || "Unknown error";
+      alert(`Error saving config. ${message}`);
       playBeep(180, "sawtooth", 0.3);
     } finally {
       setSaveLoading(false);
     }
+  };
+
+  // Projects management handlers
+  const handleSaveProject = async () => {
+    if (!editingProject) return;
+    if (!auth.currentUser) {
+      alert("Please log in to save projects.");
+      return;
+    }
+
+    setProjectsLoading(true);
+    try {
+      await setDoc(doc(db, "projects", editingProject.id.toString()), editingProject);
+      setEditingProject(null);
+      playBeep(1200, "sine", 0.25);
+    } catch (err: any) {
+      console.error("Failed to save project:", err);
+      alert(`Error saving project: ${err.message}`);
+      playBeep(180, "sawtooth", 0.3);
+    } finally {
+      setProjectsLoading(false);
+    }
+  };
+
+  const handleDeleteProject = async (projectId: number) => {
+    if (!confirm("Delete this project?")) return;
+    if (!auth.currentUser) {
+      alert("Please log in to delete projects.");
+      return;
+    }
+
+    try {
+      await deleteDoc(doc(db, "projects", projectId.toString()));
+      playBeep(440, "sine", 0.15);
+    } catch (err: any) {
+      console.error("Failed to delete project:", err);
+      alert(`Error deleting project: ${err.message}`);
+      playBeep(180, "sawtooth", 0.3);
+    }
+  };
+
+  const createBlockId = () => {
+    return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  };
+
+  const handleAddProjectBlock = (type: Project["contentBlocks"][number]["type"]) => {
+    if (!editingProject) return;
+
+    const newBlock = (() => {
+      switch (type) {
+        case "text":
+          return { id: createBlockId(), type, title: "Text Block", text: "Write your content here." };
+        case "list":
+          return { id: createBlockId(), type, title: "List Block", items: ["First item", "Second item"] };
+        case "image":
+          return { id: createBlockId(), type, title: "Image Block", url: "", caption: "Image caption" };
+        case "video":
+          return { id: createBlockId(), type, title: "Video Block", url: "", caption: "Video caption" };
+        default:
+          return { id: createBlockId(), type: "text", title: "Text Block", text: "Write your content here." };
+      }
+    })();
+
+    setEditingProject({
+      ...editingProject,
+      contentBlocks: [...(editingProject.contentBlocks || []), newBlock] as Project["contentBlocks"],
+    });
+  };
+
+  const handleRemoveProjectBlock = (blockId: string) => {
+    if (!editingProject) return;
+    setEditingProject({
+      ...editingProject,
+      contentBlocks: (editingProject.contentBlocks || []).filter((block) => block.id !== blockId),
+    });
+  };
+
+  const handleUpdateProjectBlock = (
+    blockId: string,
+    changes: Partial<Project["contentBlocks"][number]>
+  ) => {
+    if (!editingProject) return;
+    setEditingProject({
+      ...editingProject,
+      contentBlocks: (editingProject.contentBlocks || []).map((block) =>
+        block.id === blockId ? { ...block, ...changes } : block
+      ) as Project["contentBlocks"],
+    });
+  };
+
+  const handleAddNewProject = () => {
+    const newId = Math.max(...projects.map(p => p.id), 0) + 1;
+    const newProject: Project = {
+      id: newId,
+      title: "NEW PROJECT",
+      category: "CATEGORY",
+      techStack: [],
+      description: "Project description...",
+      features: [],
+      score: 999999,
+      color: "#00f0ff",
+      glowColor: "rgba(0, 240, 255, 0.4)",
+      releaseYear: new Date().getFullYear().toString(),
+      romSize: "1 MB",
+      externalLink: "",
+      imageUrl: "",
+      contentBlocks: [
+        { id: createBlockId(), type: "text", title: "Overview", text: "Describe the project and core concept." }
+      ]
+    };
+    setEditingProject(newProject);
   };
 
   // Helpers to update editBuffer fields safely
@@ -800,6 +965,15 @@ export default function HeroSection({ onViewWork, playBeep }: HeroSectionProps) 
 
                 <button
                   type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={authLoading}
+                  className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-800 text-white font-pixel text-[10px] font-bold uppercase tracking-wider rounded border-b-4 border-blue-800 cursor-pointer active:scale-[0.98] transition-all"
+                >
+                  {authLoading ? "AUTHORIZING..." : "SIGN IN WITH GOOGLE"}
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     playBeep(450, "sine", 0.05);
                     setIsSignUp(!isSignUp);
@@ -820,14 +994,15 @@ export default function HeroSection({ onViewWork, playBeep }: HeroSectionProps) 
         <div className="fixed inset-0 z-50 bg-[#05070f]/95 overflow-y-auto p-4 md:p-8">
           <div className="max-w-4xl mx-auto bg-[#0b0d19] border-4 border-[#00f0ff] rounded-2xl p-6 md:p-8 shadow-[0_0_50px_rgba(0,240,255,0.2)]">
             
-            {/* Header section */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-6 border-b-2 border-slate-800/80">
-              <div className="flex items-center gap-3">
-                <Unlock className="text-[#00f0ff]" size={20} />
-                <div className="text-left">
-                  <h2 className="text-lg font-pixel font-black text-white uppercase tracking-wider">
-                    SYS_CONFIG ADMINISTRATOR CABINET
-                  </h2>
+            {/* Header section with tabs */}
+            <div className="flex flex-col gap-4 pb-6 border-b-2 border-slate-800/80">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div className="flex items-center gap-3">
+                  <Unlock className="text-[#00f0ff]" size={20} />
+                  <div className="text-left">
+                    <h2 className="text-lg font-pixel font-black text-white uppercase tracking-wider">
+                      SYS_CONFIG ADMINISTRATOR CABINET
+                    </h2>
                   <p className="text-[10px] text-slate-400 uppercase font-mono">
                     Logged in as: <span className="text-emerald-400 font-bold">{currentUser.email}</span>
                   </p>
@@ -853,9 +1028,35 @@ export default function HeroSection({ onViewWork, playBeep }: HeroSectionProps) 
                   ✕ CLOSE EDITOR
                 </button>
               </div>
+              </div>
+
+              {/* Tab Switcher */}
+              <div className="flex gap-2 border-b border-slate-700 pt-2">
+                <button
+                  onClick={() => setShowProjectsTab(false)}
+                  className={`px-4 py-2 font-pixel text-[9px] uppercase tracking-wider transition-all ${
+                    !showProjectsTab
+                      ? "bg-[#00f0ff]/20 text-[#00f0ff] border-b-2 border-[#00f0ff]"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  Hero Config
+                </button>
+                <button
+                  onClick={() => setShowProjectsTab(true)}
+                  className={`px-4 py-2 font-pixel text-[9px] uppercase tracking-wider transition-all ${
+                    showProjectsTab
+                      ? "bg-[#00f0ff]/20 text-[#00f0ff] border-b-2 border-[#00f0ff]"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  Projects ({projects.length})
+                </button>
+              </div>
             </div>
 
-            {/* Config Forms Area */}
+            {/* HERO CONFIG TAB */}
+            {!showProjectsTab && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8 py-6 max-h-[60vh] overflow-y-auto px-1">
               
               {/* Left Column: Branding, narrative, video */}
@@ -1060,6 +1261,337 @@ export default function HeroSection({ onViewWork, playBeep }: HeroSectionProps) 
               </div>
 
             </div>
+            )}
+
+            {/* PROJECTS TAB */}
+            {showProjectsTab && (
+            <div className="py-6 max-h-[60vh] overflow-y-auto px-1">
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-xs font-pixel text-[#ffee00] uppercase tracking-widest">
+                  MANAGE PROJECTS DATABASE
+                </h3>
+                <button
+                  onClick={handleAddNewProject}
+                  className="px-3 py-1.5 bg-[#00f0ff] hover:bg-[#00f0ff]/80 text-[#05070f] font-pixel text-[9px] rounded-lg flex items-center gap-1.5 cursor-pointer active:scale-95"
+                >
+                  <Plus size={11} />
+                  ADD NEW PROJECT
+                </button>
+              </div>
+
+              {/* Project Editor Modal */}
+              {editingProject && (
+                <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+                  <div className="w-full max-w-2xl bg-[#0b0d19] border-4 border-[#00f0ff] rounded-lg p-6 max-h-[90vh] overflow-y-auto">
+                    <div className="flex justify-between items-center mb-4">
+                      <h4 className="font-pixel text-[#ffee00] text-xs uppercase">EDIT PROJECT #{editingProject.id}</h4>
+                      <button
+                        onClick={() => setEditingProject(null)}
+                        className="text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4 text-left">
+                      <div>
+                        <label className="block text-[10px] font-pixel text-slate-400 mb-1">TITLE</label>
+                        <input
+                          type="text"
+                          value={editingProject.title}
+                          onChange={(e) => setEditingProject({ ...editingProject, title: e.target.value })}
+                          className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-pixel text-slate-400 mb-1">CATEGORY</label>
+                        <input
+                          type="text"
+                          value={editingProject.category}
+                          onChange={(e) => setEditingProject({ ...editingProject, category: e.target.value })}
+                          className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-pixel text-slate-400 mb-1">RELEASE YEAR</label>
+                        <input
+                          type="text"
+                          value={editingProject.releaseYear}
+                          onChange={(e) => setEditingProject({ ...editingProject, releaseYear: e.target.value })}
+                          className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-pixel text-slate-400 mb-1">ROM SIZE</label>
+                        <input
+                          type="text"
+                          value={editingProject.romSize}
+                          onChange={(e) => setEditingProject({ ...editingProject, romSize: e.target.value })}
+                          className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                        />
+                      </div>
+
+                      <div className="col-span-2">
+                        <label className="block text-[10px] font-pixel text-slate-400 mb-1">DESCRIPTION</label>
+                        <textarea
+                          rows={2}
+                          value={editingProject.description}
+                          onChange={(e) => setEditingProject({ ...editingProject, description: e.target.value })}
+                          className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                        />
+                      </div>
+
+                      <div className="col-span-2">
+                        <label className="block text-[10px] font-pixel text-slate-400 mb-1">TECH STACK (COMMA-SEPARATED)</label>
+                        <input
+                          type="text"
+                          value={editingProject.techStack.join(", ")}
+                          onChange={(e) => setEditingProject({ ...editingProject, techStack: e.target.value.split(",").map(t => t.trim()) })}
+                          className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                        />
+                      </div>
+
+                      <div className="col-span-2">
+                        <label className="block text-[10px] font-pixel text-slate-400 mb-1">FEATURES (COMMA-SEPARATED)</label>
+                        <input
+                          type="text"
+                          value={editingProject.features.join(", ")}
+                          onChange={(e) => setEditingProject({ ...editingProject, features: e.target.value.split(",").map(f => f.trim()) })}
+                          className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-pixel text-slate-400 mb-1">SCORE</label>
+                        <input
+                          type="number"
+                          value={editingProject.score}
+                          onChange={(e) => setEditingProject({ ...editingProject, score: parseInt(e.target.value) || 0 })}
+                          className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-pixel text-slate-400 mb-1">COLOR</label>
+                        <input
+                          type="text"
+                          value={editingProject.color}
+                          onChange={(e) => setEditingProject({ ...editingProject, color: e.target.value })}
+                          className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                        />
+                      </div>
+
+                      <div className="col-span-2">
+                        <label className="block text-[10px] font-pixel text-slate-400 mb-1">IMAGE URL</label>
+                        <input
+                          type="text"
+                          value={editingProject.imageUrl || ""}
+                          onChange={(e) => setEditingProject({ ...editingProject, imageUrl: e.target.value })}
+                          className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                        />
+                      </div>
+
+                      <div className="col-span-2">
+                        <label className="block text-[10px] font-pixel text-slate-400 mb-1">EXTERNAL LINK</label>
+                        <input
+                          type="text"
+                          value={editingProject.externalLink || ""}
+                          onChange={(e) => setEditingProject({ ...editingProject, externalLink: e.target.value })}
+                          className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                        />
+                      </div>
+
+                      <div className="col-span-2">
+                        <div className="bg-[#05070f] border border-slate-800 rounded-xl p-4 space-y-4">
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                            <div>
+                              <p className="text-[10px] font-pixel text-[#ffee00] uppercase tracking-widest mb-2">CONTENT BLOCKS</p>
+                              <p className="text-[9px] text-slate-400 font-mono">Add text, list, image, or video blocks to structure the project page.</p>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleAddProjectBlock("text")}
+                                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[8px] uppercase tracking-wider rounded"
+                              >TEXT</button>
+                              <button
+                                type="button"
+                                onClick={() => handleAddProjectBlock("list")}
+                                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[8px] uppercase tracking-wider rounded"
+                              >LIST</button>
+                              <button
+                                type="button"
+                                onClick={() => handleAddProjectBlock("image")}
+                                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[8px] uppercase tracking-wider rounded"
+                              >IMAGE</button>
+                              <button
+                                type="button"
+                                onClick={() => handleAddProjectBlock("video")}
+                                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[8px] uppercase tracking-wider rounded"
+                              >VIDEO</button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-4">
+                            {(editingProject.contentBlocks || []).map((block, idx) => (
+                              <div key={block.id} className="bg-[#0b0d19] border border-slate-700 rounded-xl p-3 space-y-3">
+                                <div className="flex items-center justify-between gap-3">
+                                  <div>
+                                    <p className="text-[9px] font-pixel uppercase tracking-wider">BLOCK {idx + 1}</p>
+                                    <p className="text-[8px] text-slate-500 uppercase">{block.type.toUpperCase()}</p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveProjectBlock(block.id)}
+                                    className="text-[9px] text-red-400 hover:text-red-200 uppercase tracking-wider"
+                                  >REMOVE</button>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                  <div>
+                                    <label className="block text-[9px] font-pixel text-slate-400 mb-1">TITLE</label>
+                                    <input
+                                      type="text"
+                                      value={block.title || ""}
+                                      onChange={(e) => handleUpdateProjectBlock(block.id, { title: e.target.value })}
+                                      className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                                      placeholder="Optional block title"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[9px] font-pixel text-slate-400 mb-1">TYPE</label>
+                                    <select
+                                      value={block.type}
+                                      onChange={(e) => {
+                                        const type = e.target.value as Project["contentBlocks"][number]["type"];
+                                        const nextBlock = {
+                                          ...block,
+                                          type,
+                                          ...(type === "text" ? { text: (block as any).text || "" } : {}),
+                                          ...(type === "list" ? { items: (block as any).items || [""] } : {}),
+                                          ...(type === "image" ? { url: (block as any).url || "", caption: (block as any).caption || "" } : {}),
+                                          ...(type === "video" ? { url: (block as any).url || "", caption: (block as any).caption || "" } : {})
+                                        } as any;
+                                        handleUpdateProjectBlock(block.id, nextBlock);
+                                      }}
+                                      className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                                    >
+                                      <option value="text">Text</option>
+                                      <option value="list">List</option>
+                                      <option value="image">Image</option>
+                                      <option value="video">Video</option>
+                                    </select>
+                                  </div>
+                                </div>
+
+                                {block.type === "text" && (
+                                  <div>
+                                    <label className="block text-[9px] font-pixel text-slate-400 mb-1">TEXT BODY</label>
+                                    <textarea
+                                      rows={4}
+                                      value={(block as any).text || ""}
+                                      onChange={(e) => handleUpdateProjectBlock(block.id, { text: e.target.value })}
+                                      className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                                    />
+                                  </div>
+                                )}
+
+                                {block.type === "list" && (
+                                  <div>
+                                    <label className="block text-[9px] font-pixel text-slate-400 mb-1">LIST ITEMS (comma separated)</label>
+                                    <textarea
+                                      rows={3}
+                                      value={((block as any).items || []).join(", ")}
+                                      onChange={(e) => handleUpdateProjectBlock(block.id, { items: e.target.value.split(",").map((item) => item.trim()) })}
+                                      className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                                    />
+                                  </div>
+                                )}
+
+                                {(block.type === "image" || block.type === "video") && (
+                                  <>
+                                    <div>
+                                      <label className="block text-[9px] font-pixel text-slate-400 mb-1">MEDIA URL</label>
+                                      <input
+                                        type="text"
+                                        value={(block as any).url || ""}
+                                        onChange={(e) => handleUpdateProjectBlock(block.id, { url: e.target.value })}
+                                        className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                                        placeholder="https://..."
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[9px] font-pixel text-slate-400 mb-1">CAPTION</label>
+                                      <input
+                                        type="text"
+                                        value={(block as any).caption || ""}
+                                        onChange={(e) => handleUpdateProjectBlock(block.id, { caption: e.target.value })}
+                                        className="w-full px-3 py-2 bg-[#05070f] border border-slate-700 rounded text-slate-200 text-xs focus:outline-none focus:border-[#00f0ff]"
+                                        placeholder="Optional caption"
+                                      />
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-3 mt-6">
+                      <button
+                        onClick={handleSaveProject}
+                        disabled={projectsLoading}
+                        className="flex-1 px-4 py-2 bg-[#00f0ff] hover:bg-[#00f0ff]/80 disabled:bg-slate-800 text-[#05070f] font-pixel text-[10px] font-bold uppercase rounded cursor-pointer active:scale-95"
+                      >
+                        {projectsLoading ? "SAVING..." : "SAVE PROJECT"}
+                      </button>
+                      <button
+                        onClick={() => setEditingProject(null)}
+                        className="flex-1 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-pixel text-[10px] font-bold uppercase rounded cursor-pointer active:scale-95"
+                      >
+                        CANCEL
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Projects List */}
+              <div className="space-y-2">
+                {projects.map((proj) => (
+                  <div
+                    key={proj.id}
+                    className="p-3 bg-[#05070f] border border-slate-700 rounded-lg flex justify-between items-center hover:border-slate-600"
+                  >
+                    <div className="flex-1">
+                      <p className="font-pixel text-[10px] text-white">
+                        #{proj.id} - {proj.title}
+                      </p>
+                      <p className="text-[9px] text-slate-400">{proj.category}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setEditingProject(proj)}
+                        className="px-2 py-1 bg-[#00f0ff]/20 hover:bg-[#00f0ff]/40 text-[#00f0ff] border border-[#00f0ff] font-pixel text-[8px] rounded cursor-pointer"
+                      >
+                        EDIT
+                      </button>
+                      <button
+                        onClick={() => handleDeleteProject(proj.id)}
+                        className="px-2 py-1 bg-red-500/20 hover:bg-red-500/40 text-red-400 border border-red-500 font-pixel text-[8px] rounded cursor-pointer"
+                      >
+                        DELETE
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            )}
 
             {/* Sync Save Controls */}
             <div className="pt-6 border-t-2 border-slate-800/80 flex flex-col sm:flex-row justify-between items-center gap-4">
